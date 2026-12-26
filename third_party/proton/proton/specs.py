@@ -1,7 +1,8 @@
 flops_by_device = {
     "CUDA": {
+        # 1024 dense FP16 Tensor Core FMAs per SM per cycle. Scale from 16 bits, as SM80 has no native FP8.
         "80":
-        lambda width, **kwargs: 624e12 / (width / 8),
+        lambda width, num_sms, clock_rate, **kwargs: num_sms * clock_rate * 1e3 * 2048 / (width / 16),
         "89":
         lambda width, **kwargs: (330.3 * 1e12) / (width / 8),  # TODO(Keren): Implement fp16 acc-> 660.6 fp8
         "90":
@@ -32,7 +33,7 @@ def max_flops(device_type, arch, width, num_sms, clock_rate):
         arch (str): The architecture of the device (e.g., "80", "90").
         width (int): The width in bits.
         num_sms (int): The number of streaming multiprocessors.
-        clock_rate (float): The clock rate in GHz.
+        clock_rate (float): The clock rate in kHz.
 
     Returns:
         float: The maximum FLOPS for the given device type and width.
@@ -57,7 +58,7 @@ def max_bps(device_type, arch, bus_width, memory_clock_rate):
 
     Args:
         bus_width (int): The bus width in bits.
-        memory_clock_rate (float): The memory clock rate in GHz.
+        memory_clock_rate (float): The memory clock rate in kHz.
 
     Returns:
         float: The maximum bytes per second.

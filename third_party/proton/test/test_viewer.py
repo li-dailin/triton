@@ -1,5 +1,6 @@
 import pytest
 import subprocess
+from triton.profiler import specs
 from triton.profiler.viewer import get_min_time_flops, get_min_time_bytes, read, format_frames, derive_metrics, filter_frames, parse, apply_diff_profile, print_tree
 from triton.profiler.state import COMPUTE_METADATA_SCOPE_NAME
 import numpy as np
@@ -109,6 +110,28 @@ def test_min_time_flops():
     np.testing.assert_allclose(ret[device1_idx].to_numpy(), [[0.000038]], atol=1e-5)
     # CDNA4
     np.testing.assert_allclose(ret[device2_idx].to_numpy(), [[0.000217]], atol=1e-5)
+
+
+def test_sm80_peak_flops():
+    # Published dense FP16 Tensor Core peaks, rounded to whole TFLOP/s.
+    a100 = specs.max_flops("CUDA", "80", 16, 108, 1410000)
+    a30 = specs.max_flops("CUDA", "80", 16, 56, 1440000)
+    assert round(a100 / 1e12) == 312
+    assert round(a30 / 1e12) == 165
+    assert specs.max_flops("CUDA", "80", 16, 54, 1410000) == a100 / 2
+    assert specs.max_flops("CUDA", "80", 16, 108, 705000) == a100 / 2
+
+
+@pytest.mark.parametrize("num_bytes, expected_util", [(1e6, 0.499544), (153.6e6, 0.75)])
+def test_sm80_util(num_bytes, expected_util):
+    # At 165.15 TFLOP/s and 1.024 TB/s, compute takes ~99.91 us and the larger transfer takes 150 us.
+    gf, inclusive_metrics, exclusive_metrics, device_info = read(cuda_example_file)
+    device_info["CUDA"]["0"].update(arch="80", num_sms=56, clock_rate=1440000, bus_width=4096,
+                                    memory_clock_rate=1000000)
+    idx = gf.dataframe["device_id"] == "0"
+    gf.dataframe.loc[idx, ["flops8", "flops16", "bytes", "time (ns) (inc)"]] = [0, 16.5e9, num_bytes, 200000]
+    derive_metrics(gf, ["util"], inclusive_metrics, exclusive_metrics, device_info)
+    assert gf.dataframe.loc[idx, "util"].item() == pytest.approx(expected_util, abs=1e-6)
 
 
 def test_min_time_bytes():
